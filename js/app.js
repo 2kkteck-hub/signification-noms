@@ -1,8 +1,16 @@
 // ==========================================
 // Application Signification des Noms et Prénoms
+// Version avec Supabase
 // ==========================================
 
-document.addEventListener('DOMContentLoaded', () => {
+// Configuration Supabase
+const SUPABASE_URL = 'https://fffkoozdmugfdmrnuphf.supabase.co';
+const SUPABASE_ANON_KEY = 'VOTRE_ANON_KEY_ICI'; sb_publishable_2txF_CK4VnaJSjk8lvK1Kw_hGfN3PCU
+
+// Initialiser le client Supabase
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+document.addEventListener('DOMContentLoaded', async () => {
     // Éléments DOM
     const searchInput = document.getElementById('searchInput');
     const searchForm = document.getElementById('searchForm');
@@ -26,29 +34,82 @@ document.addEventListener('DOMContentLoaded', () => {
     let history = JSON.parse(localStorage.getItem('noms_historique')) || [];
 
     // Mettre à jour le compteur de noms
-    document.getElementById('statCount').textContent = NOMS_DONNEES.length.toLocaleString() + '+';
+    await updateStatCount();
 
     // ==========================================
-    // Fonctions utilitaires
+    // Fonctions Supabase
     // ==========================================
+
+    // Mettre à jour le compteur de noms
+    async function updateStatCount() {
+        try {
+            const { count, error } = await supabase
+                .from('noms')
+                .select('*', { count: 'exact', head: true });
+            
+            if (!error && count) {
+                document.getElementById('statCount').textContent = count.toLocaleString() + '+';
+            }
+        } catch (err) {
+            console.error('Erreur comptage:', err);
+        }
+    }
 
     // Rechercher un nom par ID
-    function findNomById(id) {
-        return NOMS_DONNEES.find(n => n.id === id);
+    async function findNomById(id) {
+        try {
+            const { data, error } = await supabase
+                .from('noms')
+                .select('*')
+                .eq('id', id)
+                .single();
+            
+            if (error) throw error;
+            return data;
+        } catch (err) {
+            console.error('Erreur recherche ID:', err);
+            return null;
+        }
     }
 
-    // Rechercher des noms par texte (nom, origine, signification)
-    function searchNoms(query) {
+    // Rechercher des noms par texte
+    async function searchNoms(query) {
         if (!query) return [];
-        const q = query.toLowerCase().trim();
-        return NOMS_DONNEES.filter(n =>
-            n.nom.toLowerCase().includes(q) ||
-            n.origine.toLowerCase().includes(q) ||
-            n.signification.toLowerCase().includes(q)
-        ).slice(0, 10);
+        try {
+            const { data, error } = await supabase
+                .from('noms')
+                .select('*')
+                .ilike('nom', `%${query}%`)
+                .limit(10);
+            
+            if (error) throw error;
+            return data || [];
+        } catch (err) {
+            console.error('Erreur recherche:', err);
+            return [];
+        }
     }
 
-    // Ajouter à l'historique
+    // Récupérer tous les noms (pour la grille populaire)
+    async function getAllNoms() {
+        try {
+            const { data, error } = await supabase
+                .from('noms')
+                .select('*')
+                .order('nom', { ascending: true });
+            
+            if (error) throw error;
+            return data || [];
+        } catch (err) {
+            console.error('Erreur récupération noms:', err);
+            return [];
+        }
+    }
+
+    // ==========================================
+    // Fonctions utilitaires (inchangées)
+    // ==========================================
+
     function addToHistory(nom) {
         history = history.filter(h => h.id !== nom.id);
         history.unshift(nom);
@@ -57,12 +118,10 @@ document.addEventListener('DOMContentLoaded', () => {
         renderHistory();
     }
 
-    // Vérifier si un nom est en favori
     function isFavorite(id) {
         return favorites.some(f => f.id === id);
     }
 
-    // Basculer favori
     function toggleFavorite(nom) {
         if (isFavorite(nom.id)) {
             favorites = favorites.filter(f => f.id !== nom.id);
@@ -75,29 +134,29 @@ document.addEventListener('DOMContentLoaded', () => {
             modalFavBtn.classList.add('active');
         }
         renderFavorites();
-        renderPopular(); // pour mettre à jour les cœurs sur les cartes
+        renderPopular();
     }
+
     // ==========================================
-    // Rendu des sections
+    // Rendu des sections (avec données Supabase)
     // ==========================================
 
-    // Afficher les noms populaires dans la grille
-    function renderPopular() {
-        popularGrid.innerHTML = NOMS_DONNEES.slice(0, 12).map(nom => `
-            <div class="name-card" onclick="openNomDetail(${nom.id})">
+    async function renderPopular() {
+        const noms = await getAllNoms();
+        popularGrid.innerHTML = noms.slice(0, 12).map(nom => `
+            <div class="name-card" onclick="openNomDetail('${nom.id}')">
                 <h3>${nom.nom}</h3>
                 <span class="name-origin">${nom.origine}</span>
                 <p class="name-meaning">${nom.signification}</p>
                 <div class="name-actions">
                     <button class="btn-detail">Voir le détail</button>
-                    <button class="btn-fav ${isFavorite(nom.id) ? 'active' : ''}" onclick="event.stopPropagation(); toggleFavoriteUI(${nom.id})">⭐</button>
+                    <button class="btn-fav ${isFavorite(nom.id) ? 'active' : ''}" onclick="event.stopPropagation(); toggleFavoriteUI('${nom.id}')">⭐</button>
                 </div>
             </div>
         `).join('');
     }
 
-    // Rendu des favoris
-    function renderFavorites() {
+    async function renderFavorites() {
         const section = document.getElementById('favoritesSection');
         if (favorites.length === 0) {
             section.style.display = 'none';
@@ -105,20 +164,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         section.style.display = 'block';
         favoritesGrid.innerHTML = favorites.map(nom => `
-            <div class="name-card" onclick="openNomDetail(${nom.id})">
+            <div class="name-card" onclick="openNomDetail('${nom.id}')">
                 <h3>${nom.nom}</h3>
                 <span class="name-origin">${nom.origine}</span>
                 <p class="name-meaning">${nom.signification}</p>
                 <div class="name-actions">
                     <button class="btn-detail">Voir le détail</button>
-                    <button class="btn-fav active" onclick="event.stopPropagation(); toggleFavoriteUI(${nom.id})">⭐</button>
+                    <button class="btn-fav active" onclick="event.stopPropagation(); toggleFavoriteUI('${nom.id}')">⭐</button>
                 </div>
             </div>
         `).join('');
     }
 
-    // Rendu de l'historique
-    function renderHistory() {
+    async function renderHistory() {
         const section = document.getElementById('historySection');
         if (history.length === 0) {
             section.style.display = 'none';
@@ -126,23 +184,24 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         section.style.display = 'block';
         historyGrid.innerHTML = history.map(nom => `
-            <div class="name-card" onclick="openNomDetail(${nom.id})">
+            <div class="name-card" onclick="openNomDetail('${nom.id}')">
                 <h3>${nom.nom}</h3>
                 <span class="name-origin">${nom.origine}</span>
                 <p class="name-meaning">${nom.signification}</p>
                 <div class="name-actions">
                     <button class="btn-detail">Voir le détail</button>
-                    <button class="btn-fav ${isFavorite(nom.id) ? 'active' : ''}" onclick="event.stopPropagation(); toggleFavoriteUI(${nom.id})">⭐</button>
+                    <button class="btn-fav ${isFavorite(nom.id) ? 'active' : ''}" onclick="event.stopPropagation(); toggleFavoriteUI('${nom.id}')">⭐</button>
                 </div>
             </div>
         `).join('');
     }
+
     // ==========================================
-    // Modal / Détail du nom
+    // Modal / Détail du nom (async)
     // ==========================================
 
-    window.openNomDetail = function(id) {
-        const nom = findNomById(id);
+    window.openNomDetail = async function(id) {
+        const nom = await findNomById(id);
         if (!nom) return;
 
         currentNom = nom;
@@ -194,6 +253,7 @@ document.addEventListener('DOMContentLoaded', () => {
             toggleFavorite(currentNom);
         }
     });
+
     modalShareBtn.addEventListener('click', () => {
         if (currentNom) {
             const text = `Découvre la signification du prénom "${currentNom.nom}" : ${currentNom.signification} (Origine : ${currentNom.origine})`;
@@ -212,16 +272,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // ==========================================
-    // Recherche avec suggestions
+    // Recherche avec suggestions (async)
     // ==========================================
 
-    function showSuggestions(container, results, callback) {
+    async function showSuggestions(container, results) {
         if (results.length === 0) {
             container.style.display = 'none';
             return;
         }
         container.innerHTML = results.map(nom => `
-            <div class="suggestion-item" onclick="${callback}(${nom.id})">
+            <div class="suggestion-item" onclick="openNomDetail('${nom.id}')">
                 <strong>${nom.nom}</strong><br>
                 <small style="color:#6b7280;">${nom.origine}</small>
             </div>
@@ -230,16 +290,16 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Barre de navigation
-    searchInput.addEventListener('input', (e) => {
-        const results = searchNoms(e.target.value);
-        showSuggestions(searchSuggestions, results, 'openNomDetail');
+    searchInput.addEventListener('input', async (e) => {
+        const results = await searchNoms(e.target.value);
+        showSuggestions(searchSuggestions, results);
     });
 
-    searchForm.addEventListener('submit', (e) => {
+    searchForm.addEventListener('submit', async (e) => {
         e.preventDefault();
-        const results = searchNoms(searchInput.value);
+        const results = await searchNoms(searchInput.value);
         if (results.length > 0) {
-            openNomDetail(results[0].id);
+            await openNomDetail(results[0].id);
             searchSuggestions.style.display = 'none';
             searchInput.value = '';
         } else {
@@ -258,36 +318,39 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // Recherche rapide (hero)
-    quickSearch.addEventListener('input', (e) => {
-        const results = searchNoms(e.target.value);
-        showSuggestions(quickResults, results, 'openNomDetail');
+    quickSearch.addEventListener('input', async (e) => {
+        const results = await searchNoms(e.target.value);
+        showSuggestions(quickResults, results);
     });
 
     // ==========================================
-    // Bouton aléatoire
+    // Bouton aléatoire (async)
     // ==========================================
 
-    randomBtn.addEventListener('click', () => {
-        const randomIndex = Math.floor(Math.random() * NOMS_DONNEES.length);
-        openNomDetail(NOMS_DONNEES[randomIndex].id);
+    randomBtn.addEventListener('click', async () => {
+        const noms = await getAllNoms();
+        if (noms.length > 0) {
+            const randomIndex = Math.floor(Math.random() * noms.length);
+            await openNomDetail(noms[randomIndex].id);
+        }
     });
 
-    discoveryBtn.addEventListener('click', () => {
+    discoveryBtn.addEventListener('click', async () => {
         const value = discoveryInput.value.trim();
         if (!value) {
             alert('Veuillez entrer un nom ou prénom !');
             return;
         }
-        const results = searchNoms(value);
+        const results = await searchNoms(value);
         if (results.length > 0) {
-            openNomDetail(results[0].id);
+            await openNomDetail(results[0].id);
             discoveryInput.value = '';
         } else {
             alert(`Je n'ai pas trouvé "${value}" dans ma base de données. Essayez un autre nom !`);
         }
     });
 
-    discoveryInput.addEventListener('keypress', (e) => {
+    discoveryInput.addEventListener('keypress', async (e) => {
         if (e.key === 'Enter') discoveryBtn.click();
     });
 
@@ -320,9 +383,9 @@ document.addEventListener('DOMContentLoaded', () => {
     renderFavorites();
     renderHistory();
 
-    // Exposer toggleFavoriteUI globalement pour les boutons inline
-    window.toggleFavoriteUI = function(id) {
-        const nom = findNomById(id);
+    // Exposer toggleFavoriteUI globalement
+    window.toggleFavoriteUI = async function(id) {
+        const nom = await findNomById(id);
         if (nom) toggleFavorite(nom);
     };
 });
